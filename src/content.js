@@ -142,32 +142,35 @@
   }
 
   async function selectModel(label) {
-    if (await clickChoice(label, { exact: true })) {
-      return true;
-    }
-
     const opener = findModelMenuButton();
-    if (!opener) {
-      return false;
+    if (opener) {
+      clickElementAt(opener, 0.88, 0.5);
+      await sleep(650);
+      if (await clickChoice(label, { exact: false })) {
+        return true;
+      }
+
+      clickElement(opener);
+      await sleep(650);
     }
 
-    clickElement(opener);
-    await sleep(450);
-    return clickChoice(label, { exact: true });
+    return clickChoice(label, { exact: false });
   }
 
   function findModelMenuButton() {
-    const candidates = queryAllDeep('button,[role="button"],[aria-haspopup],div')
+    const candidates = queryAllDeep('button,[role="button"],[aria-haspopup]')
       .filter(isVisible)
       .map((element) => ({
         element,
-        text: normalizeText(element.textContent),
+        text: normalizeChoiceText(element.textContent),
         rect: element.getBoundingClientRect()
       }))
       .filter((candidate) => /banana|nano/.test(candidate.text))
       .sort((a, b) => {
-        const scoreA = (a.rect.top > window.innerHeight * 0.45 ? 1000 : 0) + a.rect.width;
-        const scoreB = (b.rect.top > window.innerHeight * 0.45 ? 1000 : 0) + b.rect.width;
+        const scoreA = (a.rect.top > window.innerHeight * 0.45 ? 1000 : 0) -
+          Math.abs(a.rect.width - 220);
+        const scoreB = (b.rect.top > window.innerHeight * 0.45 ? 1000 : 0) -
+          Math.abs(b.rect.width - 220);
         return scoreB - scoreA;
       });
 
@@ -197,11 +200,25 @@
     const rect = element.getBoundingClientRect();
     const text = [
       element.getAttribute('placeholder'),
-      element.getAttribute('aria-label'),
-      element.textContent
+      element.getAttribute('aria-label')
     ].filter(Boolean).join(' ').toLowerCase();
 
-    let score = rect.width + rect.height;
+    let score = 0;
+    const tag = element.tagName.toLowerCase();
+    if (tag === 'textarea' || tag === 'input') {
+      score += 5000;
+    }
+    if (element.isContentEditable) {
+      score += 4000;
+    }
+    if (element.getAttribute('role') === 'textbox') {
+      score += 2500;
+    }
+    if (element.children.length === 0) {
+      score += 700;
+    } else {
+      score -= element.children.length * 200;
+    }
     if (/prompt|create|生成|创作|希望/.test(text)) {
       score += 700;
     }
@@ -211,50 +228,116 @@
     if (rect.width > 300) {
       score += 150;
     }
+    if (/banana|nano|x[1-4]|1x|16:9|4:3|1:1|3:4|9:16/.test(normalizeChoiceText(element.textContent))) {
+      score -= 1000;
+    }
     return score;
   }
 
   async function fillPromptInput(element, value) {
-    element.focus();
+    const target = resolvePromptEditableTarget(element);
+    focusEditable(target);
 
-    if ('value' in element) {
+    if ('value' in target) {
       const descriptor = Object.getOwnPropertyDescriptor(
-        Object.getPrototypeOf(element),
+        Object.getPrototypeOf(target),
         'value'
       );
       if (descriptor && descriptor.set) {
-        descriptor.set.call(element, '');
-        descriptor.set.call(element, value);
+        descriptor.set.call(target, '');
+        descriptor.set.call(target, value);
       } else {
-        element.value = '';
-        element.value = value;
+        target.value = '';
+        target.value = value;
       }
-      dispatchInputEvents(element, value);
+      dispatchInputEvents(target, value);
       return;
     }
 
-    selectEditableContents(element);
-    element.dispatchEvent(new InputEvent('beforeinput', {
+    clearEditable(target);
+    selectEditableContents(target);
+    target.dispatchEvent(new InputEvent('beforeinput', {
       bubbles: true,
       cancelable: true,
-      inputType: 'insertText',
+      inputType: 'insertFromPaste',
       data: value
     }));
 
     const inserted = document.execCommand && document.execCommand('insertText', false, value);
-    if (!inserted || normalizeText(element.textContent) !== normalizeText(value)) {
-      element.textContent = value;
+    if (!inserted || normalizeChoiceText(target.textContent) !== normalizeChoiceText(value)) {
+      target.textContent = value;
     }
 
-    dispatchInputEvents(element, value);
+    dispatchInputEvents(target, value);
     await sleep(80);
 
-    if (normalizeText(element.textContent) !== normalizeText(value)) {
-      element.focus();
-      selectEditableContents(element);
+    if (normalizeChoiceText(target.textContent) !== normalizeChoiceText(value)) {
+      focusEditable(target);
+      selectEditableContents(target);
+      clearEditable(target);
       document.execCommand && document.execCommand('insertText', false, value);
-      dispatchInputEvents(element, value);
+      dispatchInputEvents(target, value);
     }
+  }
+
+  function resolvePromptEditableTarget(element) {
+    const candidates = [element]
+      .concat(queryAllDeep('textarea,input,[contenteditable="true"],[role="textbox"]', element))
+      .filter(Boolean)
+      .filter(isVisible)
+      .map((candidate) => ({
+        element: candidate,
+        score: scorePromptEditableTarget(candidate)
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    return candidates.length ? candidates[0].element : element;
+  }
+
+  function scorePromptEditableTarget(element) {
+    const rect = element.getBoundingClientRect();
+    let score = 0;
+    if (element.tagName.toLowerCase() === 'textarea' || element.tagName.toLowerCase() === 'input') {
+      score += 5000;
+    }
+    if (element.isContentEditable) {
+      score += 4000;
+    }
+    if (element.getAttribute('role') === 'textbox') {
+      score += 2000;
+    }
+    if (element.children.length === 0) {
+      score += 600;
+    }
+    score -= element.children.length * 250;
+    score -= rect.width * 0.05;
+    score -= rect.height * 0.05;
+    return score;
+  }
+
+  function focusEditable(element) {
+    try {
+      clickElement(element);
+    } catch (error) {
+      // ignore synthetic click failures and fall back to focus
+    }
+    element.focus();
+  }
+
+  function clearEditable(element) {
+    if ('value' in element) {
+      element.value = '';
+      return;
+    }
+
+    try {
+      document.execCommand && document.execCommand('selectAll', false, null);
+      document.execCommand && document.execCommand('delete', false, null);
+    } catch (error) {
+      // fall through to DOM clearing below
+    }
+
+    element.textContent = '';
   }
 
   function dispatchInputEvents(element, value) {
@@ -371,11 +454,11 @@
       .filter(isVisible)
       .map((element) => ({
         element,
-        text: normalizeText(element.textContent),
+        text: normalizeChoiceText(element.textContent),
         score: scoreClickable(element)
       }))
       .filter((candidate) => labels.some((item) => {
-        const wanted = normalizeText(item);
+        const wanted = normalizeChoiceText(item);
         return options && options.exact
           ? candidate.text === wanted
           : candidate.text.includes(wanted);
@@ -403,6 +486,12 @@
       score += 20;
     }
     return score;
+  }
+
+  function normalizeChoiceText(value) {
+    return String(value || '')
+      .toLowerCase()
+      .replace(/[\s\p{P}\p{S}]+/gu, '');
   }
 
   function findComposerSendButton(input) {
@@ -492,13 +581,17 @@
   }
 
   function clickElement(element) {
+    clickElementAt(element, 0.5, 0.5);
+  }
+
+  function clickElementAt(element, xFraction, yFraction) {
     const rect = element.getBoundingClientRect();
     const eventOptions = {
       bubbles: true,
       cancelable: true,
       view: window,
-      clientX: rect.left + rect.width / 2,
-      clientY: rect.top + rect.height / 2
+      clientX: rect.left + rect.width * xFraction,
+      clientY: rect.top + rect.height * yFraction
     };
 
     element.dispatchEvent(new PointerEvent('pointerdown', eventOptions));
