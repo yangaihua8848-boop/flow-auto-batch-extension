@@ -4,7 +4,8 @@
 }
 
 body {
-  width: 380px;
+  min-width: 320px;
+  width: 100%;
   margin: 0;
   background: #111827;
   color: #e5e7eb;
@@ -16,6 +17,34 @@ body {
 
 header {
   margin-bottom: 14px;
+}
+
+.toolbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tool {
+  height: 32px;
+  font-size: 12px;
+}
+
+.settings {
+  margin: 0 0 12px;
+  padding: 10px;
+  border: 1px solid #263244;
+  border-radius: 6px;
+  background: #0b1220;
+}
+
+.hidden {
+  display: none;
+}
+
+.field.compact {
+  margin-bottom: 0;
 }
 
 h1 {
