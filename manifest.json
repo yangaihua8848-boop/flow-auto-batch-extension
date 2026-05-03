@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Flow Auto Batch",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Batch prompts into Google Flow and save generated images into per-run folders.",
   "permissions": [
     "activeTab",
     "debugger",
     "downloads",
+    "sidePanel",
     "storage",
     "tabs"
   ],
@@ -14,8 +15,10 @@
     "https://labs.google/*"
   ],
   "action": {
-    "default_title": "Flow Auto Batch",
-    "default_popup": "src/popup.html"
+    "default_title": "Flow Auto Batch"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel.html"
   },
   "background": {
     "service_worker": "src/background.js"
