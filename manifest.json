@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Flow Auto Batch",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Batch prompts into Google Flow and save generated images into per-run folders.",
   "permissions": [
     "activeTab",

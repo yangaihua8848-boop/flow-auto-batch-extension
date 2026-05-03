@@ -82,7 +82,7 @@
           throw new Error('Could not find the Flow prompt input box.');
         }
 
-        setTextInputValue(input, prompt);
+        await fillPromptInput(input, prompt);
         await sleep(350);
 
         await submitPrompt(input);
@@ -214,20 +214,50 @@
     return score;
   }
 
-  function setTextInputValue(element, value) {
+  async function fillPromptInput(element, value) {
     element.focus();
 
     if ('value' in element) {
-      const descriptor = Object.getOwnPropertyDescriptor(element.constructor.prototype, 'value');
+      const descriptor = Object.getOwnPropertyDescriptor(
+        Object.getPrototypeOf(element),
+        'value'
+      );
       if (descriptor && descriptor.set) {
+        descriptor.set.call(element, '');
         descriptor.set.call(element, value);
       } else {
+        element.value = '';
         element.value = value;
       }
-    } else {
+      dispatchInputEvents(element, value);
+      return;
+    }
+
+    selectEditableContents(element);
+    element.dispatchEvent(new InputEvent('beforeinput', {
+      bubbles: true,
+      cancelable: true,
+      inputType: 'insertText',
+      data: value
+    }));
+
+    const inserted = document.execCommand && document.execCommand('insertText', false, value);
+    if (!inserted || normalizeText(element.textContent) !== normalizeText(value)) {
       element.textContent = value;
     }
 
+    dispatchInputEvents(element, value);
+    await sleep(80);
+
+    if (normalizeText(element.textContent) !== normalizeText(value)) {
+      element.focus();
+      selectEditableContents(element);
+      document.execCommand && document.execCommand('insertText', false, value);
+      dispatchInputEvents(element, value);
+    }
+  }
+
+  function dispatchInputEvents(element, value) {
     element.dispatchEvent(new InputEvent('input', {
       bubbles: true,
       cancelable: true,
@@ -237,7 +267,29 @@
     element.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  function selectEditableContents(element) {
+    element.focus();
+    const selection = window.getSelection();
+    if (!selection) {
+      return;
+    }
+
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
   function findSendButton(input) {
+    const composerButton = findComposerSendButton(input);
+    if (composerButton) {
+      return composerButton;
+    } else {
+      return findScoredSendButton(input) || findButtonNearComposerRightEdge(input);
+    }
+  }
+
+  function findScoredSendButton(input) {
     const inputRect = input.getBoundingClientRect();
     const candidates = queryAllDeep('button,[role="button"],[aria-label]')
       .filter(isVisible)
@@ -252,7 +304,7 @@
       return candidates[0].element;
     }
 
-    return findButtonNearInputRightEdge(inputRect);
+    return null;
   }
 
   async function waitForSendButton(input, timeoutMs) {
@@ -353,11 +405,41 @@
     return score;
   }
 
-  function findButtonNearInputRightEdge(inputRect) {
+  function findComposerSendButton(input) {
+    const composer = findComposerContainer(input);
+    if (!composer) {
+      return null;
+    }
+
+    const composerRect = composer.getBoundingClientRect();
+    const buttons = queryAllDeep('button,[role="button"]', composer)
+      .filter(isVisible)
+      .filter((element) => !isDisabled(element))
+      .map((element) => ({
+        element,
+        rect: element.getBoundingClientRect(),
+        text: normalizeText(element.textContent)
+      }))
+      .filter((candidate) => {
+        const compact = candidate.rect.width <= 96 && candidate.rect.height <= 96;
+        const nearRight = candidate.rect.left > composerRect.left + composerRect.width * 0.75;
+        const notModel = !/banana|nano|x[1-4]|1x|16:9|4:3|1:1|3:4|9:16/.test(candidate.text);
+        return compact && nearRight && notModel;
+      })
+      .sort((a, b) => b.rect.right - a.rect.right);
+
+    return buttons.length ? buttons[0].element : null;
+  }
+
+  function findButtonNearComposerRightEdge(input) {
+    const composer = findComposerContainer(input);
+    const rect = composer
+      ? composer.getBoundingClientRect()
+      : input.getBoundingClientRect();
     const points = [
-      [inputRect.right - 32, inputRect.top + inputRect.height / 2],
-      [inputRect.right - 40, inputRect.bottom - 32],
-      [inputRect.right - 56, inputRect.top + inputRect.height / 2]
+      [rect.right - 32, rect.top + rect.height / 2],
+      [rect.right - 40, rect.bottom - 32],
+      [rect.right - 56, rect.top + rect.height / 2]
     ];
 
     for (const point of points) {
@@ -369,6 +451,31 @@
     }
 
     return null;
+  }
+
+  function findComposerContainer(input) {
+    const inputRect = input.getBoundingClientRect();
+    let current = input.parentElement;
+    let best = null;
+
+    while (current && current !== document.body) {
+      const rect = current.getBoundingClientRect();
+      const containsInput = rect.left <= inputRect.left &&
+        rect.right >= inputRect.right &&
+        rect.top <= inputRect.top &&
+        rect.bottom >= inputRect.bottom;
+      const isComposerSized = rect.width >= Math.max(520, inputRect.width + 160) &&
+        rect.height <= 180 &&
+        rect.bottom > window.innerHeight * 0.65;
+
+      if (containsInput && isComposerSized) {
+        best = current;
+      }
+
+      current = current.parentElement;
+    }
+
+    return best || input.parentElement;
   }
 
   function closestClickable(element) {
