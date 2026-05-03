@@ -1,0 +1,133 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, "Microsoft YaHei", system-ui, sans-serif;
+}
+
+body {
+  width: 380px;
+  margin: 0;
+  background: #111827;
+  color: #e5e7eb;
+}
+
+.panel {
+  padding: 16px;
+}
+
+header {
+  margin-bottom: 14px;
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+p {
+  margin: 0;
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+textarea,
+input,
+select {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #374151;
+  border-radius: 6px;
+  background: #0b1220;
+  color: #f9fafb;
+  font: inherit;
+  outline: none;
+}
+
+textarea {
+  min-height: 120px;
+  resize: vertical;
+  padding: 10px;
+  line-height: 1.45;
+}
+
+input,
+select {
+  height: 36px;
+  padding: 0 10px;
+}
+
+.file-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  margin-bottom: 12px;
+  padding: 0 12px;
+  border-radius: 6px;
+  background: #374151;
+  color: #f9fafb;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.file-button input {
+  display: none;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.grid .field {
+  margin-bottom: 0;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+button {
+  height: 36px;
+  border: 0;
+  border-radius: 6px;
+  background: #374151;
+  color: #f9fafb;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.primary {
+  background: #16a34a;
+}
+
+button.danger {
+  background: #dc2626;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+output {
+  display: block;
+  min-height: 18px;
+  margin-top: 12px;
+  color: #93c5fd;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+}

@@ -1,0 +1,459 @@
+(function initContentScript() {
+  const shared = globalThis.FlowAutoShared;
+
+  const state = {
+    running: false,
+    paused: false,
+    stopRequested: false,
+    currentBatch: null
+  };
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || typeof message !== 'object') {
+      return false;
+    }
+
+    if (message.type === 'FLOW_AUTO_START') {
+      if (state.running) {
+        sendResponse({ ok: false, error: 'A batch is already running.' });
+        return true;
+      }
+
+      startBatch(message.payload)
+        .catch((error) => publishStatus('error', error.message));
+      sendResponse({ ok: true });
+      return true;
+    }
+
+    if (message.type === 'FLOW_AUTO_PAUSE') {
+      state.paused = true;
+      publishStatus('paused', 'Paused after the current page action.');
+      sendResponse({ ok: true });
+      return true;
+    }
+
+    if (message.type === 'FLOW_AUTO_RESUME') {
+      state.paused = false;
+      publishStatus('running', 'Resumed.');
+      sendResponse({ ok: true });
+      return true;
+    }
+
+    if (message.type === 'FLOW_AUTO_STOP') {
+      state.stopRequested = true;
+      state.paused = false;
+      publishStatus('stopping', 'Stopping after the current page action.');
+      sendResponse({ ok: true });
+      return true;
+    }
+
+    return false;
+  });
+
+  async function startBatch(config) {
+    const prompts = Array.isArray(config.prompts) ? config.prompts : [];
+    if (!prompts.length) {
+      throw new Error('No prompts were provided.');
+    }
+
+    state.running = true;
+    state.paused = false;
+    state.stopRequested = false;
+    state.currentBatch = config.batchId;
+
+    await publishStatus('running', `Started ${prompts.length} prompts.`);
+
+    try {
+      for (let index = 0; index < prompts.length; index += 1) {
+        if (state.stopRequested) {
+          break;
+        }
+
+        await waitIfPaused();
+
+        const promptIndex = index + 1;
+        const prompt = prompts[index];
+        await publishStatus('running', `Prompt ${promptIndex}/${prompts.length}: preparing.`);
+
+        await sendRuntimeMessage('FLOW_AUTO_DOWNLOAD_PROMPT', {
+          batchId: config.batchId,
+          rootFolder: config.rootFolder,
+          promptIndex,
+          prompt
+        });
+
+        await applyPageSettings(config);
+        const beforeImages = collectVisibleImageUrls();
+        const input = findPromptInput();
+        if (!input) {
+          throw new Error('Could not find the Flow prompt input box.');
+        }
+
+        setTextInputValue(input, prompt);
+        await sleep(350);
+
+        const sendButton = findSendButton(input);
+        if (!sendButton) {
+          throw new Error('Could not find the Flow send button.');
+        }
+
+        sendButton.click();
+        await publishStatus('running', `Prompt ${promptIndex}/${prompts.length}: waiting for images.`);
+
+        const imageUrls = await waitForNewImages({
+          beforeImages,
+          expectedCount: Number(config.imageCount) || 1,
+          timeoutMs: Number(config.timeoutMs) || 180000
+        });
+
+        for (let imageIndex = 0; imageIndex < imageUrls.length; imageIndex += 1) {
+          await sendRuntimeMessage('FLOW_AUTO_DOWNLOAD_IMAGE', {
+            batchId: config.batchId,
+            rootFolder: config.rootFolder,
+            promptIndex,
+            imageIndex: imageIndex + 1,
+            filename: `image-${imageIndex + 1}.${inferImageExtension(imageUrls[imageIndex])}`,
+            url: imageUrls[imageIndex]
+          });
+        }
+
+        await publishStatus(
+          'running',
+          `Prompt ${promptIndex}/${prompts.length}: downloaded ${imageUrls.length} image(s).`
+        );
+
+        if (index < prompts.length - 1) {
+          await waitWithPause(Number(config.delayMs) || 30000);
+        }
+      }
+
+      await publishStatus(
+        state.stopRequested ? 'stopped' : 'complete',
+        state.stopRequested ? 'Batch stopped.' : 'Batch complete.'
+      );
+    } finally {
+      state.running = false;
+      state.paused = false;
+      state.stopRequested = false;
+    }
+  }
+
+  async function applyPageSettings(config) {
+    const labels = [];
+    if (config.model) {
+      labels.push(config.model);
+    }
+    if (config.imageCount) {
+      labels.push(`x${config.imageCount}`);
+    }
+    if (config.quality && config.quality !== 'current') {
+      labels.push(config.quality);
+    }
+
+    for (const label of labels) {
+      await clickVisibleText(label);
+      await sleep(250);
+    }
+  }
+
+  function findPromptInput() {
+    const selectors = [
+      'textarea',
+      'input[type="text"]',
+      '[contenteditable="true"]',
+      '[role="textbox"]'
+    ];
+    const candidates = selectors
+      .flatMap((selector) => queryAllDeep(selector))
+      .filter(isVisible)
+      .map((element) => ({
+        element,
+        score: scorePromptInput(element)
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    return candidates.length ? candidates[0].element : null;
+  }
+
+  function scorePromptInput(element) {
+    const rect = element.getBoundingClientRect();
+    const text = [
+      element.getAttribute('placeholder'),
+      element.getAttribute('aria-label'),
+      element.textContent
+    ].filter(Boolean).join(' ').toLowerCase();
+
+    let score = rect.width + rect.height;
+    if (/prompt|create|生成|创作|希望/.test(text)) {
+      score += 700;
+    }
+    if (rect.top > window.innerHeight * 0.45) {
+      score += 300;
+    }
+    if (rect.width > 300) {
+      score += 150;
+    }
+    return score;
+  }
+
+  function setTextInputValue(element, value) {
+    element.focus();
+
+    if ('value' in element) {
+      const descriptor = Object.getOwnPropertyDescriptor(element.constructor.prototype, 'value');
+      if (descriptor && descriptor.set) {
+        descriptor.set.call(element, value);
+      } else {
+        element.value = value;
+      }
+    } else {
+      element.textContent = value;
+    }
+
+    element.dispatchEvent(new InputEvent('input', {
+      bubbles: true,
+      cancelable: true,
+      inputType: 'insertText',
+      data: value
+    }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function findSendButton(input) {
+    const inputRect = input.getBoundingClientRect();
+    const candidates = queryAllDeep('button,[role="button"],[aria-label]')
+      .filter(isVisible)
+      .map((element) => ({
+        element,
+        score: scoreSendButton(element, inputRect)
+      }))
+      .filter((candidate) => candidate.score > 0)
+      .sort((a, b) => b.score - a.score);
+
+    return candidates.length ? candidates[0].element : null;
+  }
+
+  function scoreSendButton(element, inputRect) {
+    const rect = element.getBoundingClientRect();
+    const text = [
+      element.getAttribute('aria-label'),
+      element.getAttribute('title'),
+      element.textContent
+    ].filter(Boolean).join(' ').toLowerCase();
+
+    const overlapsVertically = rect.bottom >= inputRect.top && rect.top <= inputRect.bottom;
+    const isRightOfInputCenter = rect.left > inputRect.left + inputRect.width * 0.55;
+    let score = 0;
+
+    if (/send|submit|generate|create|发送|提交|生成|创建/.test(text)) {
+      score += 900;
+    }
+    if (overlapsVertically) {
+      score += 250;
+    }
+    if (isRightOfInputCenter) {
+      score += 250;
+    }
+    if (rect.width <= 90 && rect.height <= 90) {
+      score += 100;
+    }
+    if (/add|upload|menu|plus|新增|上传|菜单/.test(text)) {
+      score -= 600;
+    }
+
+    return score;
+  }
+
+  async function clickVisibleText(label) {
+    const wanted = String(label || '').trim().toLowerCase();
+    if (!wanted) {
+      return false;
+    }
+
+    const candidates = queryAllDeep('button,[role="button"],[role="option"],li,div,span')
+      .filter(isVisible)
+      .filter((element) => normalizeText(element.textContent).includes(wanted))
+      .sort((a, b) => scoreClickable(b) - scoreClickable(a));
+
+    if (!candidates.length) {
+      return false;
+    }
+
+    candidates[0].click();
+    return true;
+  }
+
+  function scoreClickable(element) {
+    const tag = element.tagName.toLowerCase();
+    let score = 0;
+    if (tag === 'button') {
+      score += 100;
+    }
+    if (element.getAttribute('role') === 'button' || element.getAttribute('role') === 'option') {
+      score += 80;
+    }
+    if (element.getBoundingClientRect().top > window.innerHeight * 0.4) {
+      score += 20;
+    }
+    return score;
+  }
+
+  async function waitForNewImages(options) {
+    const timeoutMs = options.timeoutMs;
+    const expectedCount = Math.max(1, options.expectedCount);
+    const deadline = Date.now() + timeoutMs;
+    const found = new Set();
+
+    while (Date.now() < deadline && !state.stopRequested) {
+      await waitIfPaused();
+      const current = collectVisibleImageUrls();
+      for (const url of current) {
+        if (!options.beforeImages.has(url)) {
+          found.add(url);
+        }
+      }
+
+      if (found.size >= expectedCount) {
+        break;
+      }
+
+      if (found.size > 0 && Date.now() > deadline - Math.max(15000, timeoutMs * 0.15)) {
+        break;
+      }
+
+      await sleep(1500);
+    }
+
+    return Array.from(found).slice(0, expectedCount);
+  }
+
+  function collectVisibleImageUrls() {
+    const urls = new Set();
+    for (const image of queryAllDeep('img[src]')) {
+      if (!isVisible(image)) {
+        continue;
+      }
+
+      const rect = image.getBoundingClientRect();
+      const src = image.currentSrc || image.src;
+      const largeEnough = rect.width >= 120 && rect.height >= 120;
+      const naturalLargeEnough = image.naturalWidth >= 256 && image.naturalHeight >= 256;
+
+      if ((largeEnough || naturalLargeEnough) && isLikelyGeneratedImage(src)) {
+        urls.add(src);
+      }
+    }
+    return urls;
+  }
+
+  function isLikelyGeneratedImage(src) {
+    if (!src) {
+      return false;
+    }
+    if (/chrome-extension:|favicon|sprite|icon|avatar|logo/i.test(src)) {
+      return false;
+    }
+    if (/data:image\/svg/i.test(src)) {
+      return false;
+    }
+    return /^https?:|^blob:|^data:image\//i.test(src);
+  }
+
+  function inferImageExtension(url) {
+    const dataMatch = /^data:image\/([a-z0-9.+-]+)/i.exec(url);
+    if (dataMatch) {
+      return normalizeExtension(dataMatch[1]);
+    }
+
+    try {
+      const parsed = new URL(url);
+      const pathMatch = /\.([a-z0-9]{3,5})(?:$|[?#])/i.exec(parsed.pathname);
+      if (pathMatch) {
+        return normalizeExtension(pathMatch[1]);
+      }
+    } catch (error) {
+      return 'png';
+    }
+
+    return 'png';
+  }
+
+  function normalizeExtension(extension) {
+    const clean = String(extension || '').toLowerCase().replace('jpeg', 'jpg');
+    return ['png', 'jpg', 'webp', 'gif'].includes(clean) ? clean : 'png';
+  }
+
+  function queryAllDeep(selector, root) {
+    const scope = root || document;
+    const results = Array.from(scope.querySelectorAll(selector));
+    const allElements = Array.from(scope.querySelectorAll('*'));
+
+    for (const element of allElements) {
+      if (element.shadowRoot) {
+        results.push(...queryAllDeep(selector, element.shadowRoot));
+      }
+    }
+
+    return results;
+  }
+
+  function isVisible(element) {
+    const rect = element.getBoundingClientRect();
+    const style = window.getComputedStyle(element);
+    return rect.width > 0 &&
+      rect.height > 0 &&
+      style.visibility !== 'hidden' &&
+      style.display !== 'none' &&
+      Number(style.opacity) !== 0;
+  }
+
+  function normalizeText(value) {
+    return String(value || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  async function waitIfPaused() {
+    while (state.paused && !state.stopRequested) {
+      await sleep(500);
+    }
+  }
+
+  async function waitWithPause(ms) {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline && !state.stopRequested) {
+      await waitIfPaused();
+      await sleep(Math.min(500, deadline - Date.now()));
+    }
+  }
+
+  function sendRuntimeMessage(type, payload) {
+    return new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage({ type, payload }, (response) => {
+        const error = chrome.runtime.lastError;
+        if (error) {
+          reject(new Error(error.message));
+          return;
+        }
+        if (!response || !response.ok) {
+          reject(new Error(response && response.error ? response.error : 'Runtime message failed.'));
+          return;
+        }
+        resolve(response);
+      });
+    });
+  }
+
+  async function publishStatus(status, message) {
+    await chrome.storage.local.set({
+      flowAutoStatus: {
+        status,
+        message,
+        batchId: state.currentBatch,
+        updatedAt: Date.now()
+      }
+    });
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+})();
