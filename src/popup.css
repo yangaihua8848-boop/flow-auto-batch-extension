@@ -4,7 +4,8 @@
 }
 
 body {
-  width: 380px;
+  min-width: 320px;
+  width: 100%;
   margin: 0;
   background: #111827;
   color: #e5e7eb;
@@ -16,6 +17,18 @@ body {
 
 header {
   margin-bottom: 14px;
+}
+
+.toolbar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tool {
+  height: 32px;
+  font-size: 12px;
 }
 
 h1 {
