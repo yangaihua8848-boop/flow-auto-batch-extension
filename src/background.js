@@ -3,16 +3,6 @@ importScripts('shared.js');
 const shared = globalThis.FlowAutoShared;
 const attachedTabs = new Set();
 
-enableSidePanelBehavior();
-
-chrome.runtime.onInstalled.addListener(() => {
-  enableSidePanelBehavior();
-});
-
-chrome.runtime.onStartup.addListener(() => {
-  enableSidePanelBehavior();
-});
-
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message !== 'object') {
     return false;
@@ -58,16 +48,6 @@ chrome.tabs.onRemoved.addListener((tabId) => {
     attachedTabs.delete(tabId);
   });
 });
-
-function enableSidePanelBehavior() {
-  if (!chrome.sidePanel || !chrome.sidePanel.setPanelBehavior) {
-    return;
-  }
-
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }, () => {
-    void chrome.runtime.lastError;
-  });
-}
 
 async function downloadImage(payload) {
   if (!payload.url) {
