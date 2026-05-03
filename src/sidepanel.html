@@ -10,36 +10,22 @@
     <main class="panel">
       <header>
         <h1>Flow Auto Batch</h1>
-        <p data-i18n="subtitle">每一行一个提示词，侧边栏会一直保持打开。</p>
-        <div class="toolbar">
-          <button id="settingsButton" type="button" class="tool" data-i18n="settingsButton">设置</button>
-          <button id="refreshButton" type="button" class="tool" data-i18n="refreshButton">刷新</button>
-        </div>
+        <p>One prompt per line. The panel stays open while Flow runs.</p>
       </header>
 
-      <section id="settingsPanel" class="settings hidden">
-        <label class="field compact">
-          <span data-i18n="languageLabel">语言</span>
-          <select id="languageSelect">
-            <option value="zh-CN">中文</option>
-            <option value="en">English</option>
-          </select>
-        </label>
-      </section>
-
       <label class="field">
-        <span data-i18n="promptLabel">提示词列表</span>
-        <textarea id="promptText" placeholder="第一行提示词&#10;第二行提示词&#10;第三行提示词"></textarea>
+        <span>Prompt List</span>
+        <textarea id="promptText" placeholder="First prompt&#10;Second prompt&#10;Third prompt"></textarea>
       </label>
 
       <label class="file-button">
         <input id="txtFile" type="file" accept=".txt,text/plain">
-        <span data-i18n="importTxt">导入 TXT</span>
+        Import TXT
       </label>
 
       <section class="grid">
         <label class="field">
-          <span data-i18n="modelLabel">模型</span>
+          <span>Model</span>
           <select id="model">
             <option value="Nano Banana Pro" selected>Nano Banana Pro</option>
             <option value="Nano Banana 2">Nano Banana 2</option>
@@ -47,7 +33,7 @@
         </label>
 
         <label class="field">
-          <span data-i18n="aspectLabel">画幅</span>
+          <span>Aspect</span>
           <select id="aspectRatio">
             <option value="16:9" selected>16:9</option>
             <option value="4:3">4:3</option>
@@ -58,7 +44,7 @@
         </label>
 
         <label class="field">
-          <span data-i18n="imagesLabel">张数</span>
+          <span>Images</span>
           <select id="imageCount">
             <option value="1">1x</option>
             <option value="2">x2</option>
@@ -68,29 +54,29 @@
         </label>
 
         <label class="field">
-          <span data-i18n="folderLabel">总文件夹</span>
+          <span>Folder</span>
           <input id="rootFolder" type="text" value="Flow-Auto">
         </label>
 
         <label class="field">
-          <span data-i18n="delayLabel">每条间隔秒</span>
+          <span>Delay Sec</span>
           <input id="delaySeconds" type="number" min="5" value="30">
         </label>
 
         <label class="field">
-          <span data-i18n="waitLabel">等待生成秒</span>
+          <span>Wait Sec</span>
           <input id="timeoutSeconds" type="number" min="30" value="180">
         </label>
       </section>
 
       <div class="actions">
-        <button id="startButton" class="primary" type="button" data-i18n="startButton">开始</button>
-        <button id="pauseButton" type="button" data-i18n="pauseButton">暂停</button>
-        <button id="resumeButton" type="button" data-i18n="resumeButton">继续</button>
-        <button id="stopButton" class="danger" type="button" data-i18n="stopButton">停止</button>
+        <button id="startButton" class="primary" type="button">Start</button>
+        <button id="pauseButton" type="button">Pause</button>
+        <button id="resumeButton" type="button">Resume</button>
+        <button id="stopButton" class="danger" type="button">Stop</button>
       </div>
 
-      <output id="status" data-i18n="statusReady">准备就绪</output>
+      <output id="status">Ready</output>
     </main>
 
     <script src="shared.js"></script>

@@ -20,8 +20,7 @@ C:\Users\Spike\3D Objects\flow-auto-batch-extension
 3. Paste prompts or import a `.txt` file.
 4. Keep one prompt per line.
 5. Set model, aspect ratio, image count, delay, and timeout.
-6. Use `设置` to switch languages or `刷新` to reload the current Flow tab.
-7. Click `开始`.
+6. Click `Start`.
 
 Downloads are saved like this:
 
