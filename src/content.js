@@ -144,13 +144,13 @@
   async function selectModel(label) {
     const opener = findModelMenuButton();
     if (opener) {
-      clickElementAt(opener, 0.88, 0.5);
+      await trustedClickElementAt(opener, 0.88, 0.5);
       await sleep(650);
       if (await clickChoice(label, { exact: false })) {
         return true;
       }
 
-      clickElement(opener);
+      await trustedClickElement(opener);
       await sleep(650);
     }
 
@@ -236,48 +236,21 @@
 
   async function fillPromptInput(element, value) {
     const target = resolvePromptEditableTarget(element);
-    focusEditable(target);
+    await focusEditable(target);
+
+    await sendRuntimeMessage('FLOW_AUTO_TRUSTED_KEY', { key: 'selectAll' });
+    await sleep(80);
+    await sendRuntimeMessage('FLOW_AUTO_TRUSTED_KEY', { key: 'backspace' });
+    await sleep(80);
+    await sendRuntimeMessage('FLOW_AUTO_TRUSTED_INSERT_TEXT', { text: value });
+    await sleep(120);
 
     if ('value' in target) {
-      const descriptor = Object.getOwnPropertyDescriptor(
-        Object.getPrototypeOf(target),
-        'value'
-      );
-      if (descriptor && descriptor.set) {
-        descriptor.set.call(target, '');
-        descriptor.set.call(target, value);
-      } else {
-        target.value = '';
-        target.value = value;
-      }
       dispatchInputEvents(target, value);
       return;
     }
 
-    clearEditable(target);
-    selectEditableContents(target);
-    target.dispatchEvent(new InputEvent('beforeinput', {
-      bubbles: true,
-      cancelable: true,
-      inputType: 'insertFromPaste',
-      data: value
-    }));
-
-    const inserted = document.execCommand && document.execCommand('insertText', false, value);
-    if (!inserted || normalizeChoiceText(target.textContent) !== normalizeChoiceText(value)) {
-      target.textContent = value;
-    }
-
     dispatchInputEvents(target, value);
-    await sleep(80);
-
-    if (normalizeChoiceText(target.textContent) !== normalizeChoiceText(value)) {
-      focusEditable(target);
-      selectEditableContents(target);
-      clearEditable(target);
-      document.execCommand && document.execCommand('insertText', false, value);
-      dispatchInputEvents(target, value);
-    }
   }
 
   function resolvePromptEditableTarget(element) {
@@ -315,12 +288,8 @@
     return score;
   }
 
-  function focusEditable(element) {
-    try {
-      clickElement(element);
-    } catch (error) {
-      // ignore synthetic click failures and fall back to focus
-    }
+  async function focusEditable(element) {
+    await trustedClickElementAt(element, 0.12, 0.5);
     element.focus();
   }
 
@@ -406,7 +375,7 @@
   async function submitPrompt(input) {
     const button = await waitForSendButton(input, 5000);
     if (button && !isDisabled(button)) {
-      clickElement(button);
+      await trustedClickElement(button);
       return true;
     }
 
@@ -469,7 +438,7 @@
       return false;
     }
 
-    clickElement(candidates[0].element);
+    await trustedClickElement(candidates[0].element);
     return true;
   }
 
@@ -580,25 +549,16 @@
     return null;
   }
 
-  function clickElement(element) {
-    clickElementAt(element, 0.5, 0.5);
+  async function trustedClickElement(element) {
+    await trustedClickElementAt(element, 0.5, 0.5);
   }
 
-  function clickElementAt(element, xFraction, yFraction) {
+  async function trustedClickElementAt(element, xFraction, yFraction) {
     const rect = element.getBoundingClientRect();
-    const eventOptions = {
-      bubbles: true,
-      cancelable: true,
-      view: window,
-      clientX: rect.left + rect.width * xFraction,
-      clientY: rect.top + rect.height * yFraction
-    };
-
-    element.dispatchEvent(new PointerEvent('pointerdown', eventOptions));
-    element.dispatchEvent(new MouseEvent('mousedown', eventOptions));
-    element.dispatchEvent(new PointerEvent('pointerup', eventOptions));
-    element.dispatchEvent(new MouseEvent('mouseup', eventOptions));
-    element.dispatchEvent(new MouseEvent('click', eventOptions));
+    await sendRuntimeMessage('FLOW_AUTO_TRUSTED_CLICK', {
+      x: rect.left + rect.width * xFraction,
+      y: rect.top + rect.height * yFraction
+    });
   }
 
   function pressEnter(element) {
