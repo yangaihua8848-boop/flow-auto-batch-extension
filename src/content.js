@@ -127,26 +127,94 @@
   }
 
   async function applyPageSettings(config) {
-    const plan = shared.buildFlowSelectionPlan(config);
+    await openGenerationSettingsPanel();
+    await clickPanelChoice(config.aspectRatio, { exact: true });
+    await sleep(250);
+    await clickPanelChoice(shared.formatImageCountLabel(Number(config.imageCount) || 4), { exact: true });
+    await sleep(250);
+    await selectModel(config.model);
+  }
 
-    for (const action of plan) {
-      if (action.type === 'model') {
-        await selectModel(action.label);
-      } else if (action.type === 'mode') {
-        await clickChoice(action.label, { exact: true, alternatives: ['Image'] });
-      } else {
-        await clickChoice(action.label, { exact: true });
-      }
-      await sleep(350);
+  async function openGenerationSettingsPanel() {
+    if (findGenerationSettingsPanel()) {
+      return true;
     }
+
+    const trigger = findGenerationSettingsTrigger();
+    if (!trigger) {
+      return false;
+    }
+
+    await trustedClickElement(trigger);
+    await sleep(500);
+    return Boolean(findGenerationSettingsPanel());
+  }
+
+  function findGenerationSettingsTrigger() {
+    const candidates = queryAllDeep('button,[role="button"],div')
+      .filter(isVisible)
+      .map((element) => ({
+        element,
+        rect: element.getBoundingClientRect(),
+        text: normalizeChoiceText(element.textContent)
+      }))
+      .filter((candidate) => /banana|nano/.test(candidate.text) && /x[1-4]|1x/.test(candidate.text))
+      .filter((candidate) => candidate.rect.bottom > window.innerHeight * 0.65)
+      .filter((candidate) => candidate.rect.width >= 120 && candidate.rect.width <= 360)
+      .sort((a, b) => {
+        const scoreA = a.rect.right - Math.abs(a.rect.width - 220);
+        const scoreB = b.rect.right - Math.abs(b.rect.width - 220);
+        return scoreB - scoreA;
+      });
+
+    return candidates.length ? candidates[0].element : null;
+  }
+
+  function findGenerationSettingsPanel() {
+    const candidates = queryAllDeep('div,[role="dialog"],[role="menu"],[popover]')
+      .filter(isVisible)
+      .map((element) => ({
+        element,
+        rect: element.getBoundingClientRect(),
+        text: normalizeChoiceText(element.textContent)
+      }))
+      .filter((candidate) => {
+        const hasAspect = /16:9|4:3|1:1|3:4|9:16/.test(candidate.text);
+        const hasCount = /1x|x2|x3|x4/.test(candidate.text);
+        const hasModel = /banana|nano/.test(candidate.text);
+        const usableSize = candidate.rect.width >= 220 &&
+          candidate.rect.width <= 520 &&
+          candidate.rect.height >= 120 &&
+          candidate.rect.height <= 520;
+        return hasAspect && hasCount && hasModel && usableSize;
+      })
+      .sort((a, b) => {
+        const areaA = a.rect.width * a.rect.height;
+        const areaB = b.rect.width * b.rect.height;
+        return areaA - areaB;
+      });
+
+    return candidates.length ? candidates[0].element : null;
+  }
+
+  async function clickPanelChoice(label, options) {
+    await openGenerationSettingsPanel();
+    const panel = findGenerationSettingsPanel();
+    if (!panel) {
+      return false;
+    }
+
+    return clickChoice(label, Object.assign({}, options, { root: panel }));
   }
 
   async function selectModel(label) {
-    const opener = findModelMenuButton();
+    await openGenerationSettingsPanel();
+    const panel = findGenerationSettingsPanel();
+    const opener = findModelMenuButton(panel);
     if (opener) {
       await trustedClickElementAt(opener, 0.88, 0.5);
       await sleep(650);
-      if (await clickChoice(label, { exact: false })) {
+      if (await clickChoice(label, { exact: false, exclude: [opener] })) {
         return true;
       }
 
@@ -154,11 +222,12 @@
       await sleep(650);
     }
 
-    return clickChoice(label, { exact: false });
+    return clickChoice(label, { exact: false, exclude: opener ? [opener] : [] });
   }
 
-  function findModelMenuButton() {
-    const candidates = queryAllDeep('button,[role="button"],[aria-haspopup]')
+  function findModelMenuButton(root) {
+    const scope = root || document;
+    const candidates = queryAllDeep('button,[role="button"],[aria-haspopup],div', scope)
       .filter(isVisible)
       .map((element) => ({
         element,
@@ -168,9 +237,11 @@
       .filter((candidate) => /banana|nano/.test(candidate.text))
       .sort((a, b) => {
         const scoreA = (a.rect.top > window.innerHeight * 0.45 ? 1000 : 0) -
-          Math.abs(a.rect.width - 220);
+          Math.abs(a.rect.width - 280) -
+          a.element.children.length * 80;
         const scoreB = (b.rect.top > window.innerHeight * 0.45 ? 1000 : 0) -
-          Math.abs(b.rect.width - 220);
+          Math.abs(b.rect.width - 280) -
+          b.element.children.length * 80;
         return scoreB - scoreA;
       });
 
@@ -418,11 +489,18 @@
   }
 
   async function clickChoice(label, options) {
+    const root = options && options.root ? options.root : document;
+    const excluded = options && Array.isArray(options.exclude) ? options.exclude : [];
+    const rootRect = root === document
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : root.getBoundingClientRect();
     const labels = [label].concat(options && options.alternatives ? options.alternatives : []);
-    const candidates = queryAllDeep('button,[role="button"],[role="option"],li,div,span')
+    const candidates = queryAllDeep('button,[role="button"],[role="option"],li,div,span', root)
       .filter(isVisible)
+      .filter((element) => !excluded.some((excludedElement) => excludedElement === element || excludedElement.contains(element)))
       .map((element) => ({
         element,
+        rect: element.getBoundingClientRect(),
         text: normalizeChoiceText(element.textContent),
         score: scoreClickable(element)
       }))
@@ -432,6 +510,11 @@
           ? candidate.text === wanted
           : candidate.text.includes(wanted);
       }))
+      .filter((candidate) => {
+        const area = candidate.rect.width * candidate.rect.height;
+        const rootArea = rootRect.width * rootRect.height;
+        return area > 0 && area < rootArea * 0.7;
+      })
       .sort((a, b) => b.score - a.score);
 
     if (!candidates.length) {
@@ -444,6 +527,7 @@
 
   function scoreClickable(element) {
     const tag = element.tagName.toLowerCase();
+    const rect = element.getBoundingClientRect();
     let score = 0;
     if (tag === 'button') {
       score += 100;
@@ -451,9 +535,11 @@
     if (element.getAttribute('role') === 'button' || element.getAttribute('role') === 'option') {
       score += 80;
     }
-    if (element.getBoundingClientRect().top > window.innerHeight * 0.4) {
+    if (rect.top > window.innerHeight * 0.4) {
       score += 20;
     }
+    score -= element.children.length * 15;
+    score -= (rect.width * rect.height) / 10000;
     return score;
   }
 
