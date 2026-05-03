@@ -4,8 +4,8 @@
     promptText: document.getElementById('promptText'),
     txtFile: document.getElementById('txtFile'),
     model: document.getElementById('model'),
+    aspectRatio: document.getElementById('aspectRatio'),
     imageCount: document.getElementById('imageCount'),
-    quality: document.getElementById('quality'),
     rootFolder: document.getElementById('rootFolder'),
     delaySeconds: document.getElementById('delaySeconds'),
     timeoutSeconds: document.getElementById('timeoutSeconds'),
@@ -27,8 +27,8 @@
 
   for (const element of [
     elements.model,
+    elements.aspectRatio,
     elements.imageCount,
-    elements.quality,
     elements.rootFolder,
     elements.delaySeconds,
     elements.timeoutSeconds
@@ -43,31 +43,29 @@
     }
 
     elements.promptText.value = await file.text();
-    showStatus(`Loaded ${file.name}`);
+    showStatus(`已导入：${file.name}`);
   }
 
   async function startBatch() {
-    const prompts = shared.splitPromptLines(elements.promptText.value);
-    if (!prompts.length) {
+    const payload = shared.normalizeBatchConfig({
+      promptsText: elements.promptText.value,
+      rootFolder: elements.rootFolder.value,
+      model: elements.model.value,
+      aspectRatio: elements.aspectRatio.value,
+      imageCount: elements.imageCount.value,
+      delaySeconds: elements.delaySeconds.value,
+      timeoutSeconds: elements.timeoutSeconds.value
+    }, new Date());
+
+    if (!payload.prompts.length) {
       showStatus('请先输入提示词，或导入 TXT 文件。');
       return;
     }
 
-    const payload = {
-      prompts,
-      batchId: shared.formatBatchId(new Date()),
-      rootFolder: shared.sanitizePathSegment(elements.rootFolder.value || shared.ROOT_FOLDER),
-      model: elements.model.value.trim(),
-      imageCount: Number(elements.imageCount.value),
-      quality: elements.quality.value,
-      delayMs: Math.max(5, Number(elements.delaySeconds.value) || 30) * 1000,
-      timeoutMs: Math.max(30, Number(elements.timeoutSeconds.value) || 180) * 1000
-    };
-
     await saveSettings();
     const response = await sendMessageToActiveTab('FLOW_AUTO_START', payload);
     if (response.ok) {
-      showStatus(`已开始：${prompts.length} 条提示词\n批次：${payload.batchId}`);
+      showStatus(`已开始：${payload.prompts.length} 条提示词\n批次：${payload.batchId}`);
     } else {
       showStatus(response.error || '启动失败。');
     }
@@ -103,8 +101,8 @@
     await chrome.storage.local.set({
       flowAutoPopupSettings: {
         model: elements.model.value,
+        aspectRatio: elements.aspectRatio.value,
         imageCount: elements.imageCount.value,
-        quality: elements.quality.value,
         rootFolder: elements.rootFolder.value,
         delaySeconds: elements.delaySeconds.value,
         timeoutSeconds: elements.timeoutSeconds.value

@@ -87,7 +87,7 @@ Expected: PASS after helpers are in place.
 
 - [ ] **Step 3: Write minimal implementation**
 
-Create a popup with a multiline text area, TXT upload button, configuration controls, and a start button that sends the batch settings to the active tab.
+Create a popup with a multiline text area, TXT upload button, model selector, aspect ratio selector, image count selector, and a start button that sends the batch settings to the active tab.
 
 - [ ] **Step 4: Run test to verify it passes**
 
@@ -117,7 +117,7 @@ Expected: FAIL until the path helper is extended.
 
 - [ ] **Step 3: Write minimal implementation**
 
-Implement a message handler that downloads prompt text and image URLs to paths shaped like `Flow-Auto/<batch>/<prompt>/<file>`.
+Implement a message handler that downloads image URLs to paths shaped like `Flow-Auto/<batch>/<prompt>/<file>`.
 
 - [ ] **Step 4: Run test to verify it passes**
 

@@ -10,7 +10,7 @@
     <main class="panel">
       <header>
         <h1>Flow Auto Batch</h1>
-        <p>每一行一个提示词，自动提交并分文件夹下载。</p>
+        <p>每一行一个提示词，自动提交并分文件夹下载图片。</p>
       </header>
 
       <label class="field">
@@ -25,26 +25,31 @@
 
       <section class="grid">
         <label class="field">
-          <span>模型文字</span>
-          <input id="model" type="text" value="Nano Banana Pro">
+          <span>模型</span>
+          <select id="model">
+            <option value="Nano Banana Pro" selected>Nano Banana Pro</option>
+            <option value="Nano Banana 2">Nano Banana 2</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>画幅</span>
+          <select id="aspectRatio">
+            <option value="16:9" selected>16:9</option>
+            <option value="4:3">4:3</option>
+            <option value="1:1">1:1</option>
+            <option value="3:4">3:4</option>
+            <option value="9:16">9:16</option>
+          </select>
         </label>
 
         <label class="field">
           <span>张数</span>
           <select id="imageCount">
-            <option value="1">x1</option>
+            <option value="1">1x</option>
             <option value="2">x2</option>
+            <option value="3">x3</option>
             <option value="4" selected>x4</option>
-          </select>
-        </label>
-
-        <label class="field">
-          <span>质量</span>
-          <select id="quality">
-            <option value="current" selected>使用页面当前选择</option>
-            <option value="Low">Low</option>
-            <option value="Medium">Medium</option>
-            <option value="High">High</option>
           </select>
         </label>
 

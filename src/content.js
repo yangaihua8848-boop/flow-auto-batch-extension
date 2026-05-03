@@ -75,13 +75,6 @@
         const prompt = prompts[index];
         await publishStatus('running', `Prompt ${promptIndex}/${prompts.length}: preparing.`);
 
-        await sendRuntimeMessage('FLOW_AUTO_DOWNLOAD_PROMPT', {
-          batchId: config.batchId,
-          rootFolder: config.rootFolder,
-          promptIndex,
-          prompt
-        });
-
         await applyPageSettings(config);
         const beforeImages = collectVisibleImageUrls();
         const input = findPromptInput();
@@ -92,12 +85,7 @@
         setTextInputValue(input, prompt);
         await sleep(350);
 
-        const sendButton = findSendButton(input);
-        if (!sendButton) {
-          throw new Error('Could not find the Flow send button.');
-        }
-
-        sendButton.click();
+        await submitPrompt(input);
         await publishStatus('running', `Prompt ${promptIndex}/${prompts.length}: waiting for images.`);
 
         const imageUrls = await waitForNewImages({
@@ -139,21 +127,51 @@
   }
 
   async function applyPageSettings(config) {
-    const labels = [];
-    if (config.model) {
-      labels.push(config.model);
+    const plan = shared.buildFlowSelectionPlan(config);
+
+    for (const action of plan) {
+      if (action.type === 'model') {
+        await selectModel(action.label);
+      } else if (action.type === 'mode') {
+        await clickChoice(action.label, { exact: true, alternatives: ['Image'] });
+      } else {
+        await clickChoice(action.label, { exact: true });
+      }
+      await sleep(350);
     }
-    if (config.imageCount) {
-      labels.push(`x${config.imageCount}`);
-    }
-    if (config.quality && config.quality !== 'current') {
-      labels.push(config.quality);
+  }
+
+  async function selectModel(label) {
+    if (await clickChoice(label, { exact: true })) {
+      return true;
     }
 
-    for (const label of labels) {
-      await clickVisibleText(label);
-      await sleep(250);
+    const opener = findModelMenuButton();
+    if (!opener) {
+      return false;
     }
+
+    clickElement(opener);
+    await sleep(450);
+    return clickChoice(label, { exact: true });
+  }
+
+  function findModelMenuButton() {
+    const candidates = queryAllDeep('button,[role="button"],[aria-haspopup],div')
+      .filter(isVisible)
+      .map((element) => ({
+        element,
+        text: normalizeText(element.textContent),
+        rect: element.getBoundingClientRect()
+      }))
+      .filter((candidate) => /banana|nano/.test(candidate.text))
+      .sort((a, b) => {
+        const scoreA = (a.rect.top > window.innerHeight * 0.45 ? 1000 : 0) + a.rect.width;
+        const scoreB = (b.rect.top > window.innerHeight * 0.45 ? 1000 : 0) + b.rect.width;
+        return scoreB - scoreA;
+      });
+
+    return candidates.length ? candidates[0].element : null;
   }
 
   function findPromptInput() {
@@ -230,7 +248,35 @@
       .filter((candidate) => candidate.score > 0)
       .sort((a, b) => b.score - a.score);
 
-    return candidates.length ? candidates[0].element : null;
+    if (candidates.length) {
+      return candidates[0].element;
+    }
+
+    return findButtonNearInputRightEdge(inputRect);
+  }
+
+  async function waitForSendButton(input, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const button = findSendButton(input);
+      if (button && !isDisabled(button)) {
+        return button;
+      }
+      await sleep(150);
+    }
+
+    return findSendButton(input);
+  }
+
+  async function submitPrompt(input) {
+    const button = await waitForSendButton(input, 5000);
+    if (button && !isDisabled(button)) {
+      clickElement(button);
+      return true;
+    }
+
+    pressEnter(input);
+    return false;
   }
 
   function scoreSendButton(element, inputRect) {
@@ -260,26 +306,35 @@
     if (/add|upload|menu|plus|新增|上传|菜单/.test(text)) {
       score -= 600;
     }
+    if (isDisabled(element)) {
+      score -= 900;
+    }
 
     return score;
   }
 
-  async function clickVisibleText(label) {
-    const wanted = String(label || '').trim().toLowerCase();
-    if (!wanted) {
-      return false;
-    }
-
+  async function clickChoice(label, options) {
+    const labels = [label].concat(options && options.alternatives ? options.alternatives : []);
     const candidates = queryAllDeep('button,[role="button"],[role="option"],li,div,span')
       .filter(isVisible)
-      .filter((element) => normalizeText(element.textContent).includes(wanted))
-      .sort((a, b) => scoreClickable(b) - scoreClickable(a));
+      .map((element) => ({
+        element,
+        text: normalizeText(element.textContent),
+        score: scoreClickable(element)
+      }))
+      .filter((candidate) => labels.some((item) => {
+        const wanted = normalizeText(item);
+        return options && options.exact
+          ? candidate.text === wanted
+          : candidate.text.includes(wanted);
+      }))
+      .sort((a, b) => b.score - a.score);
 
     if (!candidates.length) {
       return false;
     }
 
-    candidates[0].click();
+    clickElement(candidates[0].element);
     return true;
   }
 
@@ -296,6 +351,74 @@
       score += 20;
     }
     return score;
+  }
+
+  function findButtonNearInputRightEdge(inputRect) {
+    const points = [
+      [inputRect.right - 32, inputRect.top + inputRect.height / 2],
+      [inputRect.right - 40, inputRect.bottom - 32],
+      [inputRect.right - 56, inputRect.top + inputRect.height / 2]
+    ];
+
+    for (const point of points) {
+      const element = document.elementFromPoint(point[0], point[1]);
+      const button = closestClickable(element);
+      if (button && isVisible(button) && !isDisabled(button)) {
+        return button;
+      }
+    }
+
+    return null;
+  }
+
+  function closestClickable(element) {
+    let current = element;
+    while (current && current !== document.body) {
+      const isButton = current.tagName && current.tagName.toLowerCase() === 'button';
+      const isRoleButton = current.getAttribute && current.getAttribute('role') === 'button';
+      if (isButton || isRoleButton) {
+        return current;
+      }
+      current = current.parentElement;
+    }
+    return null;
+  }
+
+  function clickElement(element) {
+    const rect = element.getBoundingClientRect();
+    const eventOptions = {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      clientX: rect.left + rect.width / 2,
+      clientY: rect.top + rect.height / 2
+    };
+
+    element.dispatchEvent(new PointerEvent('pointerdown', eventOptions));
+    element.dispatchEvent(new MouseEvent('mousedown', eventOptions));
+    element.dispatchEvent(new PointerEvent('pointerup', eventOptions));
+    element.dispatchEvent(new MouseEvent('mouseup', eventOptions));
+    element.dispatchEvent(new MouseEvent('click', eventOptions));
+  }
+
+  function pressEnter(element) {
+    element.focus();
+    const options = {
+      key: 'Enter',
+      code: 'Enter',
+      keyCode: 13,
+      which: 13,
+      bubbles: true,
+      cancelable: true
+    };
+    element.dispatchEvent(new KeyboardEvent('keydown', options));
+    element.dispatchEvent(new KeyboardEvent('keyup', options));
+  }
+
+  function isDisabled(element) {
+    return element.disabled ||
+      element.getAttribute('aria-disabled') === 'true' ||
+      element.getAttribute('disabled') !== null;
   }
 
   async function waitForNewImages(options) {

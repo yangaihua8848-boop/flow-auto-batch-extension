@@ -7,13 +7,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
-  if (message.type === 'FLOW_AUTO_DOWNLOAD_PROMPT') {
-    downloadPrompt(message.payload)
-      .then((downloadId) => sendResponse({ ok: true, downloadId }))
-      .catch((error) => sendResponse({ ok: false, error: error.message }));
-    return true;
-  }
-
   if (message.type === 'FLOW_AUTO_DOWNLOAD_IMAGE') {
     downloadImage(message.payload)
       .then((downloadId) => sendResponse({ ok: true, downloadId }))
@@ -23,19 +16,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   return false;
 });
-
-async function downloadPrompt(payload) {
-  const text = String(payload.prompt || '');
-  const url = 'data:text/plain;charset=utf-8,' + encodeURIComponent(text);
-  const filename = shared.buildDownloadPath(
-    payload.batchId,
-    payload.promptIndex,
-    'prompt.txt',
-    payload.rootFolder
-  );
-
-  return downloadUrl(url, filename, 'overwrite');
-}
 
 async function downloadImage(payload) {
   if (!payload.url) {

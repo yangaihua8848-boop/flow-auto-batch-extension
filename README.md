@@ -19,7 +19,7 @@ C:\Users\Spike\3D Objects\flow-auto-batch-extension
 2. Open the extension popup.
 3. Paste prompts or import a `.txt` file.
 4. Keep one prompt per line.
-5. Set model text, image count, quality, delay, and timeout.
+5. Set model, aspect ratio, image count, delay, and timeout.
 6. Click `开始`.
 
 Downloads are saved like this:
@@ -29,10 +29,8 @@ Downloads/
   Flow-Auto/
     2026-05-03_17-30-22/
       001/
-        prompt.txt
         image-1.png
       002/
-        prompt.txt
         image-1.png
 ```
 
@@ -40,7 +38,7 @@ Downloads/
 
 - Chrome extensions can save into folders under the default Downloads directory by passing a relative filename to `chrome.downloads.download`.
 - The first version uses visible text and element-position heuristics because Flow's page markup may change.
-- If the extension cannot find model, quality, or count controls, leave those settings selected manually on the Flow page before starting the batch.
+- If the extension cannot find a model, aspect ratio, or count control, leave that setting selected manually on the Flow page before starting the batch.
 
 ## Test
 
