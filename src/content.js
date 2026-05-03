@@ -76,7 +76,7 @@
         await publishStatus('running', `Prompt ${promptIndex}/${prompts.length}: preparing.`);
 
         await applyPageSettings(config);
-        const beforeImages = collectVisibleImageUrls();
+        const beforeImages = collectMediaSnapshot();
         const input = findPromptInput();
         if (!input) {
           throw new Error('Could not find the Flow prompt input box.');
@@ -672,60 +672,78 @@
     const expectedCount = Math.max(1, options.expectedCount);
     const deadline = Date.now() + timeoutMs;
     const found = new Set();
+    const seen = new Set();
+    const beforeImages = options.beforeImages || new Set();
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (node && node.nodeType === Node.ELEMENT_NODE) {
+            for (const url of collectMediaUrlsFromRoot(node)) {
+              if (!beforeImages.has(url) && !seen.has(url)) {
+                seen.add(url);
+                found.add(url);
+              }
+            }
+          }
+        }
 
-    while (Date.now() < deadline && !state.stopRequested) {
-      await waitIfPaused();
-      const current = collectVisibleImageUrls();
-      for (const url of current) {
-        if (!options.beforeImages.has(url)) {
-          found.add(url);
+        if (mutation.type === 'attributes' && mutation.target && mutation.target.nodeType === Node.ELEMENT_NODE) {
+          for (const url of collectMediaUrlsFromRoot(mutation.target)) {
+            if (!beforeImages.has(url) && !seen.has(url)) {
+              seen.add(url);
+              found.add(url);
+            }
+          }
         }
       }
+    });
 
-      if (found.size >= expectedCount) {
-        break;
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['src', 'srcset', 'style', 'class']
+    });
+
+    try {
+      while (Date.now() < deadline && !state.stopRequested) {
+        await waitIfPaused();
+        for (const url of collectMediaUrlsFromDocument()) {
+          if (!beforeImages.has(url) && !seen.has(url)) {
+            seen.add(url);
+            found.add(url);
+          }
+        }
+
+        if (found.size >= expectedCount) {
+          break;
+        }
+
+        await sleep(found.size > 0 ? 800 : 1200);
       }
-
-      if (found.size > 0 && Date.now() > deadline - Math.max(15000, timeoutMs * 0.15)) {
-        break;
-      }
-
-      await sleep(1500);
+    } finally {
+      observer.disconnect();
     }
 
     return Array.from(found).slice(0, expectedCount);
   }
 
-  function collectVisibleImageUrls() {
-    const urls = new Set();
-    for (const image of queryAllDeep('img[src]')) {
-      if (!isVisible(image)) {
-        continue;
-      }
-
-      const rect = image.getBoundingClientRect();
-      const src = image.currentSrc || image.src;
-      const largeEnough = rect.width >= 120 && rect.height >= 120;
-      const naturalLargeEnough = image.naturalWidth >= 256 && image.naturalHeight >= 256;
-
-      if ((largeEnough || naturalLargeEnough) && isLikelyGeneratedImage(src)) {
-        urls.add(src);
-      }
-    }
-    return urls;
+  function collectMediaSnapshot() {
+    return new Set(collectMediaUrlsFromDocument());
   }
 
-  function isLikelyGeneratedImage(src) {
-    if (!src) {
-      return false;
+  function collectMediaUrlsFromDocument() {
+    const urls = new Set();
+    for (const candidate of collectMediaCandidates(document)) {
+      if (candidate.url) {
+        urls.add(candidate.url);
+      }
     }
-    if (/chrome-extension:|favicon|sprite|icon|avatar|logo/i.test(src)) {
-      return false;
-    }
-    if (/data:image\/svg/i.test(src)) {
-      return false;
-    }
-    return /^https?:|^blob:|^data:image\//i.test(src);
+    return Array.from(urls);
+  }
+
+  function collectMediaUrlsFromRoot(root) {
+    return collectMediaCandidates(root).map((candidate) => candidate.url).filter(Boolean);
   }
 
   function inferImageExtension(url) {
@@ -750,6 +768,120 @@
   function normalizeExtension(extension) {
     const clean = String(extension || '').toLowerCase().replace('jpeg', 'jpg');
     return ['png', 'jpg', 'webp', 'gif'].includes(clean) ? clean : 'png';
+  }
+
+  function collectMediaCandidates(root) {
+    const scope = root || document;
+    const nodes = new Set();
+    for (const selector of [
+      'img',
+      'picture source',
+      'video',
+      '[style*="background-image"]',
+      'canvas'
+    ]) {
+      if (scope.matches && scope.matches(selector)) {
+        nodes.add(scope);
+      }
+      for (const element of queryAllDeep(selector, scope)) {
+        nodes.add(element);
+      }
+    }
+
+    const candidates = [];
+    for (const element of nodes) {
+      const candidate = extractMediaCandidate(element);
+      if (candidate) {
+        candidates.push(candidate);
+      }
+    }
+
+    return candidates;
+  }
+
+  function extractMediaCandidate(element) {
+    if (!element || !isVisible(element)) {
+      return null;
+    }
+
+    const rect = element.getBoundingClientRect();
+    const tag = element.tagName.toLowerCase();
+    const url = extractMediaUrl(element);
+    if (!url || !isLikelyGeneratedImage(url)) {
+      return null;
+    }
+
+    const naturalOk =
+      (tag === 'img' &&
+        element.naturalWidth >= 128 &&
+        element.naturalHeight >= 128) ||
+      tag === 'canvas' ||
+      rect.width >= 96 ||
+      rect.height >= 96;
+
+    if (!naturalOk) {
+      return null;
+    }
+
+    return {
+      url,
+      rect,
+      score: rect.width * rect.height
+    };
+  }
+
+  function extractMediaUrl(element) {
+    const tag = element.tagName.toLowerCase();
+    if (tag === 'img') {
+      return element.currentSrc || element.src || '';
+    }
+
+    if (tag === 'source') {
+      return parseSrcset(element.getAttribute('srcset')) || '';
+    }
+
+    if (tag === 'video') {
+      return element.currentSrc || element.poster || '';
+    }
+
+    if (tag === 'canvas') {
+      try {
+        return element.toDataURL('image/png');
+      } catch (error) {
+        return '';
+      }
+    }
+
+    const style = window.getComputedStyle(element);
+    const background = style.backgroundImage || element.style.backgroundImage || '';
+    const match = /url\(["']?(.+?)["']?\)/i.exec(background);
+    return match ? match[1] : '';
+  }
+
+  function parseSrcset(srcset) {
+    if (!srcset) {
+      return '';
+    }
+
+    const first = String(srcset).split(',')[0];
+    if (!first) {
+      return '';
+    }
+
+    return first.trim().split(/\s+/)[0] || '';
+  }
+
+  function isLikelyGeneratedImage(src) {
+    if (!src) {
+      return false;
+    }
+    if (/chrome-extension:|favicon|sprite|icon|avatar|logo/i.test(src)) {
+      return false;
+    }
+    if (/data:image\/svg/i.test(src)) {
+      return false;
+    }
+    return /^https?:|^blob:|^data:image\//i.test(src);
   }
 
   function queryAllDeep(selector, root) {
