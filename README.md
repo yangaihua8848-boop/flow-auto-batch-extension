@@ -22,25 +22,45 @@ Core features:
 - Organized output folders: saves files by batch timestamp and prompt index, making it easier to match each image with the prompt that produced it.
 - Simplified UI: removes unused model, aspect ratio, and image count controls from the extension panel; those settings can be selected manually in Flow.
 
-## Load In Chrome
+## 下载和安装 / Download and Install
 
-1. Open `chrome://extensions/`.
-2. Enable `Developer mode`.
-3. Click `Load unpacked`.
-4. Select this folder:
+普通用户不需要安装开发工具，只需要从 GitHub Release 下载压缩包，然后在 Chrome 里加载未打包扩展。
 
-```text
-C:\Users\Spike\3D Objects\flow-auto-batch-extension
-```
+Users do not need developer tooling. Download the release zip from GitHub, extract it, and load it as an unpacked Chrome extension.
 
-## Use
+### 给普通用户的安装步骤
 
-1. Open your Flow project page on `https://labs.google/.../flow/...`.
-2. Open the extension side panel.
-3. Paste prompts or import a `.txt` file.
-4. Keep one prompt per line.
-5. Set the download folder, prompt interval, and generation wait timeout.
-6. Click the start button.
+1. 打开项目的 Releases 页面：
+   `https://github.com/yangaihua8848-boop/flow-auto-batch-extension/releases`
+2. 下载最新版本里的 `flow-auto-batch-extension-v0.3.0.zip`。
+3. 解压这个 zip 文件，得到插件文件夹。
+4. 打开 Chrome，进入 `chrome://extensions/`。
+5. 打开右上角的 `Developer mode` / `开发者模式`。
+6. 点击 `Load unpacked` / `加载已解压的扩展程序`。
+7. 选择刚才解压出来的插件文件夹。
+8. 打开 Google Flow 页面，然后点击浏览器扩展图标或侧边栏开始使用。
+
+### Installation Steps For Users
+
+1. Open the Releases page:
+   `https://github.com/yangaihua8848-boop/flow-auto-batch-extension/releases`
+2. Download `flow-auto-batch-extension-v0.3.0.zip` from the latest release.
+3. Extract the zip file.
+4. Open Chrome and go to `chrome://extensions/`.
+5. Enable `Developer mode`.
+6. Click `Load unpacked`.
+7. Select the extracted extension folder.
+8. Open Google Flow, then use the extension from Chrome's extension UI or side panel.
+
+## 使用方法 / Use
+
+1. 打开你的 Google Flow 项目页面，地址通常是 `https://labs.google/.../flow/...`。
+2. 打开插件侧边栏。
+3. 粘贴多条提示词，或者导入 `.txt` 文件。
+4. 每一行放一条提示词。
+5. 设置下载文件夹、每条提示词之间的间隔、等待生成的超时时间。
+6. 点击开始按钮。
+7. 插件会逐条输入提示词、等待 Flow 生成完成、自动下载图片。
 
 Downloads are saved like this:
 
@@ -53,6 +73,32 @@ Downloads/
       002/
         image-1.png
 ```
+
+## 发布新版本 / Create A New Release
+
+维护者发布新版时，可以按这个流程：
+
+1. 确认代码已经提交并推送。
+2. 创建并推送版本标签，例如：
+
+```bash
+git tag v0.3.0
+git push origin v0.3.0
+```
+
+3. 打包插件 zip，例如：
+
+```bash
+git archive --format=zip --output flow-auto-batch-extension-v0.3.0.zip v0.3.0
+```
+
+4. 打开 GitHub Releases 页面：
+   `https://github.com/yangaihua8848-boop/flow-auto-batch-extension/releases`
+5. 点击 `Draft a new release`。
+6. 选择刚推送的 tag，比如 `v0.3.0`。
+7. Release title 填 `v0.3.0`。
+8. 上传 `flow-auto-batch-extension-v0.3.0.zip` 到 release assets。
+9. 点击 `Publish release`。
 
 ## Notes
 
