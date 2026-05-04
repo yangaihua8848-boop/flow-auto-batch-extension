@@ -1,6 +1,4 @@
 (function initContentScript() {
-  const shared = globalThis.FlowAutoShared;
-
   const state = {
     running: false,
     paused: false,
@@ -75,7 +73,6 @@
         const prompt = prompts[index];
         await publishStatus('running', `Prompt ${promptIndex}/${prompts.length}: preparing.`);
 
-        await applyPageSettings(config);
         const beforeImages = collectMediaSnapshot();
         const input = findPromptInput();
         if (!input) {
@@ -86,6 +83,12 @@
         await sleep(350);
 
         await submitPrompt(input);
+        await sleep(600);
+        const promptError = findPromptRequiredError();
+        if (promptError) {
+          throw new Error(`Flow rejected the prompt input: ${promptError}`);
+        }
+
         await publishStatus('running', `Prompt ${promptIndex}/${prompts.length}: waiting for images.`);
 
         const imageUrls = await waitForNewImages({
@@ -93,6 +96,18 @@
           expectedCount: Number(config.imageCount) || 1,
           timeoutMs: Number(config.timeoutMs) || 180000
         });
+        if (!imageUrls.length) {
+          const generationFailure = findGenerationFailure();
+          if (generationFailure) {
+            await publishStatus(
+              'running',
+              `Prompt ${promptIndex}/${prompts.length}: skipped (${generationFailure}).`
+            );
+            continue;
+          }
+
+          throw new Error(`Prompt ${promptIndex}/${prompts.length}: no images appeared before timeout.`);
+        }
 
         for (let imageIndex = 0; imageIndex < imageUrls.length; imageIndex += 1) {
           await sendRuntimeMessage('FLOW_AUTO_DOWNLOAD_IMAGE', {
@@ -124,128 +139,6 @@
       state.paused = false;
       state.stopRequested = false;
     }
-  }
-
-  async function applyPageSettings(config) {
-    await openGenerationSettingsPanel();
-    await clickPanelChoice(config.aspectRatio, { exact: true });
-    await sleep(250);
-    await clickPanelChoice(shared.formatImageCountLabel(Number(config.imageCount) || 4), { exact: true });
-    await sleep(250);
-    await selectModel(config.model);
-  }
-
-  async function openGenerationSettingsPanel() {
-    if (findGenerationSettingsPanel()) {
-      return true;
-    }
-
-    const trigger = findGenerationSettingsTrigger();
-    if (!trigger) {
-      return false;
-    }
-
-    await trustedClickElement(trigger);
-    await sleep(500);
-    return Boolean(findGenerationSettingsPanel());
-  }
-
-  function findGenerationSettingsTrigger() {
-    const candidates = queryAllDeep('button,[role="button"],div')
-      .filter(isVisible)
-      .map((element) => ({
-        element,
-        rect: element.getBoundingClientRect(),
-        text: normalizeChoiceText(element.textContent)
-      }))
-      .filter((candidate) => /banana|nano/.test(candidate.text) && /x[1-4]|1x/.test(candidate.text))
-      .filter((candidate) => candidate.rect.bottom > window.innerHeight * 0.65)
-      .filter((candidate) => candidate.rect.width >= 120 && candidate.rect.width <= 360)
-      .sort((a, b) => {
-        const scoreA = a.rect.right - Math.abs(a.rect.width - 220);
-        const scoreB = b.rect.right - Math.abs(b.rect.width - 220);
-        return scoreB - scoreA;
-      });
-
-    return candidates.length ? candidates[0].element : null;
-  }
-
-  function findGenerationSettingsPanel() {
-    const candidates = queryAllDeep('div,[role="dialog"],[role="menu"],[popover]')
-      .filter(isVisible)
-      .map((element) => ({
-        element,
-        rect: element.getBoundingClientRect(),
-        text: normalizeChoiceText(element.textContent)
-      }))
-      .filter((candidate) => {
-        const hasAspect = /16:9|4:3|1:1|3:4|9:16/.test(candidate.text);
-        const hasCount = /1x|x2|x3|x4/.test(candidate.text);
-        const hasModel = /banana|nano/.test(candidate.text);
-        const usableSize = candidate.rect.width >= 220 &&
-          candidate.rect.width <= 520 &&
-          candidate.rect.height >= 120 &&
-          candidate.rect.height <= 520;
-        return hasAspect && hasCount && hasModel && usableSize;
-      })
-      .sort((a, b) => {
-        const areaA = a.rect.width * a.rect.height;
-        const areaB = b.rect.width * b.rect.height;
-        return areaA - areaB;
-      });
-
-    return candidates.length ? candidates[0].element : null;
-  }
-
-  async function clickPanelChoice(label, options) {
-    await openGenerationSettingsPanel();
-    const panel = findGenerationSettingsPanel();
-    if (!panel) {
-      return false;
-    }
-
-    return clickChoice(label, Object.assign({}, options, { root: panel }));
-  }
-
-  async function selectModel(label) {
-    await openGenerationSettingsPanel();
-    const panel = findGenerationSettingsPanel();
-    const opener = findModelMenuButton(panel);
-    if (opener) {
-      await trustedClickElementAt(opener, 0.88, 0.5);
-      await sleep(650);
-      if (await clickChoice(label, { exact: false, exclude: [opener] })) {
-        return true;
-      }
-
-      await trustedClickElement(opener);
-      await sleep(650);
-    }
-
-    return clickChoice(label, { exact: false, exclude: opener ? [opener] : [] });
-  }
-
-  function findModelMenuButton(root) {
-    const scope = root || document;
-    const candidates = queryAllDeep('button,[role="button"],[aria-haspopup],div', scope)
-      .filter(isVisible)
-      .map((element) => ({
-        element,
-        text: normalizeChoiceText(element.textContent),
-        rect: element.getBoundingClientRect()
-      }))
-      .filter((candidate) => /banana|nano/.test(candidate.text))
-      .sort((a, b) => {
-        const scoreA = (a.rect.top > window.innerHeight * 0.45 ? 1000 : 0) -
-          Math.abs(a.rect.width - 280) -
-          a.element.children.length * 80;
-        const scoreB = (b.rect.top > window.innerHeight * 0.45 ? 1000 : 0) -
-          Math.abs(b.rect.width - 280) -
-          b.element.children.length * 80;
-        return scoreB - scoreA;
-      });
-
-    return candidates.length ? candidates[0].element : null;
   }
 
   function findPromptInput() {
@@ -313,15 +206,17 @@
     await sleep(80);
     await sendRuntimeMessage('FLOW_AUTO_TRUSTED_KEY', { key: 'backspace' });
     await sleep(80);
+
     await sendRuntimeMessage('FLOW_AUTO_TRUSTED_INSERT_TEXT', { text: value });
-    await sleep(120);
+    await sleep(500);
 
-    if ('value' in target) {
-      dispatchInputEvents(target, value);
-      return;
+    if (!readEditableText(target).includes(String(value))) {
+      await sendRuntimeMessage('FLOW_AUTO_TRUSTED_TYPE_TEXT', { text: value });
+      await sleep(500);
     }
-
-    dispatchInputEvents(target, value);
+    if (!readEditableText(target).includes(String(value))) {
+      throw new Error('Flow prompt input did not accept the prompt text.');
+    }
   }
 
   function resolvePromptEditableTarget(element) {
@@ -365,29 +260,81 @@
   }
 
   function clearEditable(element) {
-    if ('value' in element) {
-      element.value = '';
+    focusEditable(element);
+
+    if (isTextControl(element)) {
+      setNativeValue(element, '');
+      dispatchEditEvents(element, '', 'deleteContentBackward');
       return;
     }
 
-    try {
-      document.execCommand && document.execCommand('selectAll', false, null);
-      document.execCommand && document.execCommand('delete', false, null);
-    } catch (error) {
-      // fall through to DOM clearing below
-    }
-
+    selectEditableContents(element);
+    document.execCommand && document.execCommand('delete', false, null);
     element.textContent = '';
+    dispatchEditEvents(element, '', 'deleteContentBackward');
   }
 
-  function dispatchInputEvents(element, value) {
+  function insertPromptText(element, value) {
+    const text = String(value || '');
+    focusEditable(element);
+
+    if (isTextControl(element)) {
+      setNativeValue(element, text);
+      dispatchEditEvents(element, text, 'insertText');
+      return;
+    }
+
+    const inserted = document.execCommand && document.execCommand('insertText', false, text);
+    if (!inserted || !readEditableText(element).includes(text)) {
+      element.textContent = text;
+    }
+    dispatchEditEvents(element, text, 'insertText');
+  }
+
+  function isTextControl(element) {
+    const tag = element.tagName.toLowerCase();
+    return tag === 'textarea' || tag === 'input';
+  }
+
+  function setNativeValue(element, value) {
+    const prototype = element.tagName.toLowerCase() === 'textarea'
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, 'value');
+    if (descriptor && descriptor.set) {
+      descriptor.set.call(element, value);
+    } else {
+      element.value = value;
+    }
+  }
+
+  function dispatchEditEvents(element, value, inputType) {
+    try {
+      element.dispatchEvent(new InputEvent('beforeinput', {
+        bubbles: true,
+        cancelable: true,
+        inputType,
+        data: inputType === 'insertText' ? value : null
+      }));
+    } catch (error) {
+      // Some pages override InputEvent construction; the plain input event below is the fallback.
+    }
+
     element.dispatchEvent(new InputEvent('input', {
       bubbles: true,
       cancelable: true,
-      inputType: 'insertText',
-      data: value
+      inputType,
+      data: inputType === 'insertText' ? value : null
     }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function readEditableText(element) {
+    if (isTextControl(element)) {
+      return element.value || '';
+    }
+
+    return element.innerText || element.textContent || '';
   }
 
   function selectEditableContents(element) {
@@ -450,8 +397,7 @@
       return true;
     }
 
-    pressEnter(input);
-    return false;
+    throw new Error('Flow send button did not become ready after filling the prompt.');
   }
 
   function scoreSendButton(element, inputRect) {
@@ -485,61 +431,6 @@
       score -= 900;
     }
 
-    return score;
-  }
-
-  async function clickChoice(label, options) {
-    const root = options && options.root ? options.root : document;
-    const excluded = options && Array.isArray(options.exclude) ? options.exclude : [];
-    const rootRect = root === document
-      ? { width: window.innerWidth, height: window.innerHeight }
-      : root.getBoundingClientRect();
-    const labels = [label].concat(options && options.alternatives ? options.alternatives : []);
-    const candidates = queryAllDeep('button,[role="button"],[role="option"],li,div,span', root)
-      .filter(isVisible)
-      .filter((element) => !excluded.some((excludedElement) => excludedElement === element || excludedElement.contains(element)))
-      .map((element) => ({
-        element,
-        rect: element.getBoundingClientRect(),
-        text: normalizeChoiceText(element.textContent),
-        score: scoreClickable(element)
-      }))
-      .filter((candidate) => labels.some((item) => {
-        const wanted = normalizeChoiceText(item);
-        return options && options.exact
-          ? candidate.text === wanted
-          : candidate.text.includes(wanted);
-      }))
-      .filter((candidate) => {
-        const area = candidate.rect.width * candidate.rect.height;
-        const rootArea = rootRect.width * rootRect.height;
-        return area > 0 && area < rootArea * 0.7;
-      })
-      .sort((a, b) => b.score - a.score);
-
-    if (!candidates.length) {
-      return false;
-    }
-
-    await trustedClickElement(candidates[0].element);
-    return true;
-  }
-
-  function scoreClickable(element) {
-    const tag = element.tagName.toLowerCase();
-    const rect = element.getBoundingClientRect();
-    let score = 0;
-    if (tag === 'button') {
-      score += 100;
-    }
-    if (element.getAttribute('role') === 'button' || element.getAttribute('role') === 'option') {
-      score += 80;
-    }
-    if (rect.top > window.innerHeight * 0.4) {
-      score += 20;
-    }
-    score -= element.children.length * 15;
-    score -= (rect.width * rect.height) / 10000;
     return score;
   }
 
@@ -641,24 +532,9 @@
 
   async function trustedClickElementAt(element, xFraction, yFraction) {
     const rect = element.getBoundingClientRect();
-    await sendRuntimeMessage('FLOW_AUTO_TRUSTED_CLICK', {
-      x: rect.left + rect.width * xFraction,
-      y: rect.top + rect.height * yFraction
-    });
-  }
-
-  function pressEnter(element) {
-    element.focus();
-    const options = {
-      key: 'Enter',
-      code: 'Enter',
-      keyCode: 13,
-      which: 13,
-      bubbles: true,
-      cancelable: true
-    };
-    element.dispatchEvent(new KeyboardEvent('keydown', options));
-    element.dispatchEvent(new KeyboardEvent('keyup', options));
+    const x = rect.left + rect.width * xFraction;
+    const y = rect.top + rect.height * yFraction;
+    await sendRuntimeMessage('FLOW_AUTO_TRUSTED_CLICK', { x, y });
   }
 
   function isDisabled(element) {
@@ -669,30 +545,33 @@
 
   async function waitForNewImages(options) {
     const timeoutMs = options.timeoutMs;
-    const expectedCount = Math.max(1, options.expectedCount);
-    const deadline = Date.now() + timeoutMs;
+    const quietMs = Math.max(2500, Number(options.quietMs) || 3500);
+    const firstImageDeadline = Date.now() + timeoutMs;
+    const generationDeadline = Date.now() + timeoutMs;
     const found = new Set();
     const seen = new Set();
+    let lastFoundAt = 0;
     const beforeImages = options.beforeImages || new Set();
+    const rememberUrl = (url) => {
+      if (!beforeImages.has(url) && !seen.has(url)) {
+        seen.add(url);
+        found.add(url);
+        lastFoundAt = Date.now();
+      }
+    };
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         for (const node of mutation.addedNodes) {
           if (node && node.nodeType === Node.ELEMENT_NODE) {
             for (const url of collectMediaUrlsFromRoot(node)) {
-              if (!beforeImages.has(url) && !seen.has(url)) {
-                seen.add(url);
-                found.add(url);
-              }
+              rememberUrl(url);
             }
           }
         }
 
         if (mutation.type === 'attributes' && mutation.target && mutation.target.nodeType === Node.ELEMENT_NODE) {
           for (const url of collectMediaUrlsFromRoot(mutation.target)) {
-            if (!beforeImages.has(url) && !seen.has(url)) {
-              seen.add(url);
-              found.add(url);
-            }
+            rememberUrl(url);
           }
         }
       }
@@ -706,26 +585,102 @@
     });
 
     try {
-      while (Date.now() < deadline && !state.stopRequested) {
+      while (!state.stopRequested) {
         await waitIfPaused();
-        for (const url of collectMediaUrlsFromDocument()) {
-          if (!beforeImages.has(url) && !seen.has(url)) {
-            seen.add(url);
-            found.add(url);
-          }
+        const promptError = findPromptRequiredError();
+        if (promptError) {
+          throw new Error(`Flow rejected the prompt input: ${promptError}`);
         }
 
-        if (found.size >= expectedCount) {
+        for (const url of collectMediaUrlsFromDocument()) {
+          rememberUrl(url);
+        }
+
+        const generationInProgress = isGenerationInProgress();
+        if (found.size > 0 && !generationInProgress && Date.now() - lastFoundAt >= quietMs) {
           break;
         }
 
-        await sleep(found.size > 0 ? 800 : 1200);
+        if (found.size > 0 && generationInProgress && Date.now() >= generationDeadline) {
+          throw new Error('Flow was still generating after timeout; no partial images were downloaded.');
+        }
+
+        if (found.size === 0 && Date.now() >= firstImageDeadline) {
+          break;
+        }
+
+        await sleep(found.size > 0 ? 500 : 1000);
       }
     } finally {
       observer.disconnect();
     }
 
-    return Array.from(found).slice(0, expectedCount);
+    return Array.from(found);
+  }
+
+  function isGenerationInProgress() {
+    const progressElements = queryAllDeep([
+      '[aria-busy="true"]',
+      '[role="progressbar"]',
+      'progress',
+      '[class*="spinner" i]',
+      '[class*="loading" i]',
+      '[class*="progress" i]',
+      '[aria-label*="loading" i]',
+      '[aria-label*="generating" i]',
+      '[aria-label*="processing" i]'
+    ].join(','))
+      .filter(isVisible)
+      .filter(isUsableProgressSignal);
+
+    if (progressElements.length) {
+      return true;
+    }
+
+    return queryAllDeep('[role="status"],[aria-live],button,span,div')
+      .filter(isVisible)
+      .some((element) => {
+        const rect = element.getBoundingClientRect();
+        const text = normalizeText([
+          element.getAttribute('aria-label'),
+          element.getAttribute('title'),
+          element.textContent
+        ].filter(Boolean).join(' '));
+
+        return text.length > 0 &&
+          text.length <= 220 &&
+          rect.width <= Math.max(900, window.innerWidth * 0.9) &&
+          rect.height <= Math.max(260, window.innerHeight * 0.45) &&
+          textIndicatesGeneration(text);
+      });
+  }
+
+  function isUsableProgressSignal(element) {
+    const rect = element.getBoundingClientRect();
+    const viewportArea = Math.max(1, window.innerWidth * window.innerHeight);
+    const elementArea = rect.width * rect.height;
+    if (elementArea > viewportArea * 0.65) {
+      return false;
+    }
+
+    if (element.getAttribute('aria-busy') === 'true' ||
+      element.getAttribute('role') === 'progressbar' ||
+      element.tagName.toLowerCase() === 'progress') {
+      return true;
+    }
+
+    const signal = normalizeText([
+      element.className,
+      element.getAttribute('aria-label'),
+      element.getAttribute('title'),
+      element.textContent
+    ].filter(Boolean).join(' '));
+
+    return textIndicatesGeneration(signal) || /spinner|loading|progress/.test(signal);
+  }
+
+  function textIndicatesGeneration(text) {
+    return /generating|creating|rendering|processing|please wait|in progress|正在生成|生成中|正在创建|创建中|正在处理|处理中|请稍候|正在加载/.test(text);
   }
 
   function collectMediaSnapshot() {
@@ -813,6 +768,7 @@
 
     const naturalOk =
       (tag === 'img' &&
+        element.complete &&
         element.naturalWidth >= 128 &&
         element.naturalHeight >= 128) ||
       tag === 'canvas' ||
@@ -882,6 +838,31 @@
       return false;
     }
     return /^https?:|^blob:|^data:image\//i.test(src);
+  }
+
+  function findPromptRequiredError() {
+    const candidates = queryAllDeep('[role="alert"],[aria-live]')
+      .filter(isVisible)
+      .map((element) => normalizeText(element.textContent))
+      .filter((text) => text && text.length <= 80);
+
+    const exactMessage = candidates.find((text) => /必须提供提示/.test(text));
+    if (exactMessage) {
+      return exactMessage;
+    }
+
+    const message = candidates.find((text) => /必须提供提示|provide.*prompt|required.*prompt/i.test(text));
+    return message || '';
+  }
+
+  function findGenerationFailure() {
+    const candidates = queryAllDeep('[role="alert"],[aria-live],div')
+      .filter(isVisible)
+      .map((element) => normalizeText(element.textContent))
+      .filter((text) => text && text.length <= 160);
+
+    const message = candidates.find((text) => /失败|违反|政策|failed|policy|violat/i.test(text));
+    return message || '';
   }
 
   function queryAllDeep(selector, root) {

@@ -16,11 +16,11 @@ C:\Users\Spike\3D Objects\flow-auto-batch-extension
 ## Use
 
 1. Open your Flow project page on `https://labs.google/.../flow/...`.
-2. Open the extension popup.
+2. Open the extension side panel.
 3. Paste prompts or import a `.txt` file.
 4. Keep one prompt per line.
-5. Set model, aspect ratio, image count, delay, and timeout.
-6. Click `开始`.
+5. Set the download folder, prompt interval, and generation wait timeout.
+6. Click the start button.
 
 Downloads are saved like this:
 
@@ -37,8 +37,9 @@ Downloads/
 ## Notes
 
 - Chrome extensions can save into folders under the default Downloads directory by passing a relative filename to `chrome.downloads.download`.
-- The first version uses visible text and element-position heuristics because Flow's page markup may change.
-- If the extension cannot find a model, aspect ratio, or count control, leave that setting selected manually on the Flow page before starting the batch.
+- The extension uses Chrome debugger input events because Flow only accepts trusted, keyboard-like prompt input.
+- The extension waits for Flow to stop showing generation progress before downloading images, then waits for Chrome to finish each download.
+- Model, aspect ratio, and image count controls were removed from the extension UI. Set those manually in Flow if you need to change them.
 
 ## Test
 

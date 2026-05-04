@@ -28,47 +28,18 @@
 
       <section class="grid">
         <label class="field">
-          <span>模型</span>
-          <select id="model">
-            <option value="Nano Banana Pro" selected>Nano Banana Pro</option>
-            <option value="Nano Banana 2">Nano Banana 2</option>
-          </select>
-        </label>
-
-        <label class="field">
-          <span>画幅</span>
-          <select id="aspectRatio">
-            <option value="16:9" selected>16:9</option>
-            <option value="4:3">4:3</option>
-            <option value="1:1">1:1</option>
-            <option value="3:4">3:4</option>
-            <option value="9:16">9:16</option>
-          </select>
-        </label>
-
-        <label class="field">
-          <span>张数</span>
-          <select id="imageCount">
-            <option value="1">1x</option>
-            <option value="2">x2</option>
-            <option value="3">x3</option>
-            <option value="4" selected>x4</option>
-          </select>
-        </label>
-
-        <label class="field">
           <span>总文件夹</span>
           <input id="rootFolder" type="text" value="Flow-Auto">
         </label>
 
         <label class="field">
           <span>每条间隔秒</span>
-          <input id="delaySeconds" type="number" min="5" value="30">
+          <input id="delaySeconds" type="number" min="1" value="5">
         </label>
 
         <label class="field">
           <span>等待生成秒</span>
-          <input id="timeoutSeconds" type="number" min="30" value="180">
+          <input id="timeoutSeconds" type="number" min="120" value="120">
         </label>
       </section>
 

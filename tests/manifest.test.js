@@ -10,5 +10,7 @@ const manifest = JSON.parse(
 test('manifest opens a stable Chrome side panel from the extension action', () => {
   assert.equal(manifest.side_panel.default_path, 'src/sidepanel.html');
   assert.ok(manifest.permissions.includes('sidePanel'));
+  assert.ok(manifest.permissions.includes('debugger'));
+  assert.equal(manifest.permissions.includes('clipboardWrite'), false);
   assert.equal(Object.hasOwn(manifest.action, 'default_popup'), false);
 });

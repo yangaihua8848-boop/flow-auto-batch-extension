@@ -2,6 +2,8 @@ importScripts('shared.js');
 
 const shared = globalThis.FlowAutoShared;
 const attachedTabs = new Set();
+const DOWNLOAD_RETRY_COUNT = 3;
+const DOWNLOAD_RETRY_DELAY_MS = 750;
 
 enableSidePanelBehavior();
 
@@ -34,6 +36,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'FLOW_AUTO_TRUSTED_INSERT_TEXT') {
     trustedInsertText(sender.tab && sender.tab.id, message.payload)
+      .then(() => sendResponse({ ok: true }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+
+  if (message.type === 'FLOW_AUTO_TRUSTED_TYPE_TEXT') {
+    trustedTypeText(sender.tab && sender.tab.id, message.payload)
       .then(() => sendResponse({ ok: true }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
@@ -81,7 +90,23 @@ async function downloadImage(payload) {
     payload.rootFolder
   );
 
-  return downloadUrl(payload.url, filename, 'uniquify');
+  return downloadUrlWithRetries(payload.url, filename, 'uniquify');
+}
+
+async function downloadUrlWithRetries(url, filename, conflictAction) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= DOWNLOAD_RETRY_COUNT; attempt += 1) {
+    try {
+      return await downloadUrl(url, filename, conflictAction);
+    } catch (error) {
+      lastError = error;
+      if (attempt < DOWNLOAD_RETRY_COUNT) {
+        await sleep(DOWNLOAD_RETRY_DELAY_MS * attempt);
+      }
+    }
+  }
+
+  throw lastError || new Error('Download failed.');
 }
 
 function downloadUrl(url, filename, conflictAction) {
@@ -100,9 +125,57 @@ function downloadUrl(url, filename, conflictAction) {
           return;
         }
 
-        resolve(downloadId);
+        waitForDownloadCompletion(downloadId)
+          .then(() => resolve(downloadId))
+          .catch(reject);
       }
     );
+  });
+}
+
+function waitForDownloadCompletion(downloadId) {
+  return new Promise((resolve, reject) => {
+    if (!downloadId) {
+      reject(new Error('Chrome did not return a download id.'));
+      return;
+    }
+
+    chrome.downloads.search({ id: downloadId }, (items) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        reject(new Error(error.message));
+        return;
+      }
+
+      const item = items && items[0];
+      if (item && item.state === 'complete') {
+        resolve();
+        return;
+      }
+      if (item && item.state === 'interrupted') {
+        reject(new Error(item.error || 'Download was interrupted.'));
+        return;
+      }
+
+      const onChanged = (delta) => {
+        if (delta.id !== downloadId) {
+          return;
+        }
+
+        if (delta.state && delta.state.current === 'complete') {
+          chrome.downloads.onChanged.removeListener(onChanged);
+          resolve();
+          return;
+        }
+
+        if (delta.error || (delta.state && delta.state.current === 'interrupted')) {
+          chrome.downloads.onChanged.removeListener(onChanged);
+          reject(new Error(delta.error && delta.error.current ? delta.error.current : 'Download was interrupted.'));
+        }
+      };
+
+      chrome.downloads.onChanged.addListener(onChanged);
+    });
   });
 }
 
@@ -153,6 +226,19 @@ async function trustedInsertText(tabId, payload) {
   });
 }
 
+async function trustedTypeText(tabId, payload) {
+  if (!tabId) {
+    throw new Error('Missing active tab id.');
+  }
+
+  await ensureDebugger(tabId);
+  const text = String(payload && payload.text ? payload.text : '');
+  for (const char of Array.from(text)) {
+    await dispatchTextCharacter(tabId, char);
+    await sleep(15);
+  }
+}
+
 async function trustedKey(tabId, payload) {
   if (!tabId) {
     throw new Error('Missing active tab id.');
@@ -176,7 +262,9 @@ async function trustedKey(tabId, payload) {
   if (key === 'enter') {
     await dispatchKey(tabId, 'rawKeyDown', 'Enter', 'Enter', 13, 0);
     await dispatchKey(tabId, 'keyUp', 'Enter', 'Enter', 13, 0);
+    return;
   }
+
 }
 
 async function dispatchKey(tabId, type, key, code, keyCode, modifiers) {
@@ -188,6 +276,64 @@ async function dispatchKey(tabId, type, key, code, keyCode, modifiers) {
     nativeVirtualKeyCode: keyCode,
     modifiers
   });
+}
+
+async function dispatchTextCharacter(tabId, char) {
+  const key = describePrintableKey(char);
+  await sendDebuggerCommand(tabId, 'Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: key.key,
+    code: key.code,
+    windowsVirtualKeyCode: key.keyCode,
+    nativeVirtualKeyCode: key.keyCode,
+    modifiers: key.modifiers,
+    text: char,
+    unmodifiedText: char
+  });
+  await sendDebuggerCommand(tabId, 'Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: key.key,
+    code: key.code,
+    windowsVirtualKeyCode: key.keyCode,
+    nativeVirtualKeyCode: key.keyCode,
+    modifiers: key.modifiers
+  });
+}
+
+function describePrintableKey(char) {
+  if (char === ' ') {
+    return { key: ' ', code: 'Space', keyCode: 32, modifiers: 0 };
+  }
+
+  if (/^[a-z]$/i.test(char)) {
+    const upper = char.toUpperCase();
+    return {
+      key: char,
+      code: `Key${upper}`,
+      keyCode: upper.charCodeAt(0),
+      modifiers: char === upper ? 8 : 0
+    };
+  }
+
+  if (/^[0-9]$/.test(char)) {
+    return {
+      key: char,
+      code: `Digit${char}`,
+      keyCode: char.charCodeAt(0),
+      modifiers: 0
+    };
+  }
+
+  return {
+    key: char,
+    code: '',
+    keyCode: 0,
+    modifiers: 0
+  };
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function ensureDebugger(tabId) {

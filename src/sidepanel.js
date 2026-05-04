@@ -3,9 +3,6 @@
   const elements = {
     promptText: document.getElementById('promptText'),
     txtFile: document.getElementById('txtFile'),
-    model: document.getElementById('model'),
-    aspectRatio: document.getElementById('aspectRatio'),
-    imageCount: document.getElementById('imageCount'),
     rootFolder: document.getElementById('rootFolder'),
     delaySeconds: document.getElementById('delaySeconds'),
     timeoutSeconds: document.getElementById('timeoutSeconds'),
@@ -28,9 +25,6 @@
   elements.refreshButton.addEventListener('click', refreshActiveTab);
 
   for (const element of [
-    elements.model,
-    elements.aspectRatio,
-    elements.imageCount,
     elements.rootFolder,
     elements.delaySeconds,
     elements.timeoutSeconds
@@ -63,9 +57,6 @@
     const payload = shared.normalizeBatchConfig({
       promptsText: elements.promptText.value,
       rootFolder: elements.rootFolder.value,
-      model: elements.model.value,
-      aspectRatio: elements.aspectRatio.value,
-      imageCount: elements.imageCount.value,
       delaySeconds: elements.delaySeconds.value,
       timeoutSeconds: elements.timeoutSeconds.value
     }, new Date());
@@ -135,9 +126,6 @@
   async function saveSettings() {
     await chrome.storage.local.set({
       flowAutoPopupSettings: {
-        model: elements.model.value,
-        aspectRatio: elements.aspectRatio.value,
-        imageCount: elements.imageCount.value,
         rootFolder: elements.rootFolder.value,
         delaySeconds: elements.delaySeconds.value,
         timeoutSeconds: elements.timeoutSeconds.value
